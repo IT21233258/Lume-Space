@@ -14,7 +14,7 @@ export default function Signup() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -33,7 +33,12 @@ export default function Signup() {
       return;
     }
 
-    const result = signup(name, email, password);
+    const result = await signup(name, email, password);
+    if (!result.success) {
+      setError(result.message || 'Signup failed. Please try again.');
+      return;
+    }
+
     if (result.success) {
       navigate('/');
     }

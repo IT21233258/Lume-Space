@@ -17,58 +17,100 @@ const sanitizeUser = (user) => ({
 });
 
 const signup = asyncHandler(async (req, res) => {
-  const { name, email, password, phone } = req.body;
+  try {
+    const { name, email, password, phone } = req.body;
+    const normalizedEmail = email?.toLowerCase().trim();
 
-  const existingUser = await User.findOne({ email });
-  if (existingUser) {
-    return res.status(409).json({
+    const existingUser = await User.findOne({ email: normalizedEmail });
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: 'Email is already in use',
+      });
+    }
+
+    const user = await User.create({
+      name,
+      email: normalizedEmail,
+      password,
+      phone,
+    });
+
+    const token = signToken(user._id);
+
+    res.status(201).json({
+      success: true,
+      token,
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    console.error('Signup error:', error);
+    const message = error?.message || 'Internal server error';
+    const payload = {
       success: false,
-      message: 'Email is already in use',
+      message,
+    };
+
+    if (process.env.NODE_ENV !== 'production') {
+      payload.details = {
+        name: error?.name,
+        code: error?.code,
+      };
+    }
+
+    res.status(500).json({
+      ...payload,
     });
   }
-
-  const user = await User.create({
-    name,
-    email,
-    password,
-    phone,
-  });
-
-  const token = signToken(user._id);
-
-  res.status(201).json({
-    success: true,
-    token,
-    user: sanitizeUser(user),
-  });
 });
 
 const login = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
+  try {
+    const { email, password } = req.body;
+    const normalizedEmail = email?.toLowerCase().trim();
 
-  const user = await User.findOne({ email }).select('+password');
-  if (!user) {
-    return res.status(401).json({
+    const user = await User.findOne({ email: normalizedEmail }).select('+password');
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid credentials',
+      });
+    }
+
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid credentials',
+      });
+    }
+
+    const token = signToken(user._id);
+
+    res.status(200).json({
+      success: true,
+      token,
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    const message = error?.message || 'Internal server error';
+    const payload = {
       success: false,
-      message: 'Invalid credentials',
+      message,
+    };
+
+    if (process.env.NODE_ENV !== 'production') {
+      payload.details = {
+        name: error?.name,
+        code: error?.code,
+      };
+    }
+
+    res.status(500).json({
+      ...payload,
     });
   }
-
-  const isMatch = await user.comparePassword(password);
-  if (!isMatch) {
-    return res.status(401).json({
-      success: false,
-      message: 'Invalid credentials',
-    });
-  }
-
-  const token = signToken(user._id);
-
-  res.status(200).json({
-    success: true,
-    token,
-    user: sanitizeUser(user),
-  });
 });
 
 module.exports = {

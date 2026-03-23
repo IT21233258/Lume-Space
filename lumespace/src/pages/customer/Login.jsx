@@ -12,7 +12,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -21,7 +21,12 @@ export default function Login() {
       return;
     }
 
-    const result = login(email, password);
+    const result = await login(email, password);
+    if (!result.success) {
+      setError(result.message || 'Login failed. Please try again.');
+      return;
+    }
+
     if (result.success) {
       navigate(result.isAdmin ? '/admin' : '/');
     }

@@ -4,6 +4,36 @@ import { rooms, addOns, reviews } from '../data/rooms';
 const AppContext = createContext();
 
 export function AppProvider({ children }) {
+  const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+
+  const getStoredToken = () => localStorage.getItem('lumespace_token');
+
+  const fetchJson = async (path, options = {}) => {
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    };
+
+    const token = getStoredToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      const message = data.message || 'Request failed';
+      throw new Error(message);
+    }
+
+    return data;
+  };
+
   // Auth state
   const [user, setUser] = useState(() => {
     const saved = localStorage.getItem('lumespace_user');
@@ -30,6 +60,32 @@ export function AppProvider({ children }) {
   const [roomList, setRoomList] = useState(rooms);
   const [reviewList] = useState(reviews);
 
+  const fallbackImages = rooms?.[0]?.images?.length ? rooms[0].images : [''];
+
+  const mapRoom = (room) => {
+    const priceDay = room.pricePerNight || 0;
+    const priceNight = Math.round(priceDay * 1.3);
+    const images = room.images && room.images.length > 0 ? room.images : fallbackImages;
+
+    return {
+      id: room._id,
+      name: room.name,
+      type: room.type || 'Standard',
+      description: room.description || '',
+      priceDay,
+      priceNight,
+      capacity: room.capacity || 1,
+      images,
+      amenities: room.amenities || [],
+      features: room.amenities || [],
+      available: room.isAvailable !== false,
+      rating: room.rating || 0,
+      reviewCount: room.reviewCount || 0,
+      badge: room.isAvailable ? 'Available' : 'Booked',
+      popular: room.rating >= 4.5,
+    };
+  };
+
   // Save states to localStorage
   useEffect(() => {
     if (user) localStorage.setItem('lumespace_user', JSON.stringify(user));
@@ -44,25 +100,82 @@ export function AppProvider({ children }) {
     localStorage.setItem('lumespace_bookings', JSON.stringify(bookings));
   }, [bookings]);
 
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadRooms = async () => {
+      try {
+        const response = await fetchJson('/rooms', { method: 'GET' });
+        if (!isMounted) return;
+        const apiRooms = Array.isArray(response.data) ? response.data.map(mapRoom) : null;
+        if (apiRooms && apiRooms.length > 0) {
+          setRoomList(apiRooms);
+        }
+      } catch (error) {
+        console.warn('Failed to load rooms from API, using local data.');
+      }
+    };
+
+    loadRooms();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   // Auth functions
-  const login = (email, password) => {
-    // Demo login
-    if (email === 'admin@lumespace.lk' && password === 'admin123') {
-      setUser({ id: 0, name: 'Admin', email, role: 'admin' });
-      setIsAdmin(true);
-      return { success: true, isAdmin: true };
+  const login = async (email, password) => {
+    try {
+      const response = await fetchJson('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+
+      if (response.token) {
+        localStorage.setItem('lumespace_token', response.token);
+      }
+
+      const apiUser = response.user || {};
+      const role = apiUser.role || 'customer';
+
+      setUser({
+        id: apiUser.id || apiUser._id,
+        name: apiUser.name || email.split('@')[0],
+        email: apiUser.email || email,
+        role,
+      });
+      setIsAdmin(role === 'admin');
+
+      return { success: true, isAdmin: role === 'admin' };
+    } catch (error) {
+      return { success: false, message: error.message };
     }
-    // Customer login
-    setUser({ id: Date.now(), name: email.split('@')[0], email, role: 'customer' });
-    setIsAdmin(false);
-    return { success: true, isAdmin: false };
   };
 
-  const signup = (name, email, password) => {
-    const newUser = { id: Date.now(), name, email, role: 'customer' };
-    setUser(newUser);
-    setIsAdmin(false);
-    return { success: true };
+  const signup = async (name, email, password) => {
+    try {
+      const response = await fetchJson('/auth/signup', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, password }),
+      });
+
+      if (response.token) {
+        localStorage.setItem('lumespace_token', response.token);
+      }
+
+      const apiUser = response.user || {};
+      setUser({
+        id: apiUser.id || apiUser._id,
+        name: apiUser.name || name,
+        email: apiUser.email || email,
+        role: apiUser.role || 'customer',
+      });
+      setIsAdmin(false);
+
+      return { success: true };
+    } catch (error) {
+      return { success: false, message: error.message };
+    }
   };
 
   const logout = () => {
@@ -70,6 +183,7 @@ export function AppProvider({ children }) {
     setIsAdmin(false);
     localStorage.removeItem('lumespace_user');
     localStorage.removeItem('lumespace_admin');
+    localStorage.removeItem('lumespace_token');
   };
 
   // Booking functions

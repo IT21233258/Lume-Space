@@ -68,10 +68,39 @@ app.use((req, res) => {
 // Centralized error handler
 app.use((err, req, res, next) => {
   console.error('Unhandled server error:', err);
-  res.status(500).json({
+
+  if (err && err.code === 11000) {
+    return res.status(409).json({
+      success: false,
+      message: 'Duplicate field value. Please use another value.',
+    });
+  }
+
+  if (err && err.name === 'ValidationError') {
+    return res.status(400).json({
+      success: false,
+      message: err.message || 'Validation error',
+    });
+  }
+
+  const message = process.env.NODE_ENV === 'production'
+    ? 'Internal server error'
+    : (err.message || 'Internal server error');
+
+  const payload = {
     success: false,
-    message: 'Internal server error',
-  });
+    message,
+  };
+
+  if (process.env.NODE_ENV !== 'production') {
+    payload.details = {
+      name: err?.name,
+      code: err?.code,
+      stack: err?.stack,
+    };
+  }
+
+  res.status(500).json(payload);
 });
 
 let server;
